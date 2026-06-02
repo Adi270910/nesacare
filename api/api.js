@@ -1,0 +1,374 @@
+import axios from "axios";
+
+const BASE_URL = "http://13.51.235.51:8000/api/v1";
+
+const api = axios.create({
+  baseURL: BASE_URL,
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
+
+api.interceptors.request.use((config) => {
+  const isPublicUrl = 
+    config.url?.includes("/auth/login") ||
+    config.url?.includes("/auth/register") ||
+    config.url?.includes("/auth/roles") ||
+    config.url?.includes("/auth/send-otp") ||
+    config.url?.includes("/auth/verify-otp") ||
+    config.url?.includes("/auth/activate") ||
+    config.url?.includes("/auth/forgot-password") ||
+    config.url?.includes("/auth/reset-password");
+
+  if (!isPublicUrl) {
+    const token = localStorage.getItem("access_token");
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config;
+    
+    const isPublicUrl = 
+      originalRequest.url?.includes("/auth/login") ||
+      originalRequest.url?.includes("/auth/register") ||
+      originalRequest.url?.includes("/auth/roles") ||
+      originalRequest.url?.includes("/auth/send-otp") ||
+      originalRequest.url?.includes("/auth/verify-otp") ||
+      originalRequest.url?.includes("/auth/activate") ||
+      originalRequest.url?.includes("/auth/forgot-password") ||
+      originalRequest.url?.includes("/auth/reset-password");
+
+    if (
+      error.response?.status === 401 &&
+      !originalRequest._retry &&
+      !isPublicUrl
+    ) {
+      originalRequest._retry = true;
+      try {
+        const refreshToken = localStorage.getItem("refresh_token");
+        if (refreshToken) {
+          const response = await axios.post(`${BASE_URL}/auth/refresh-token`, {
+            refresh_token: refreshToken,
+          });
+          const newAccessToken = response.data?.data?.access_token || response.data?.access_token;
+          if (newAccessToken) {
+            localStorage.setItem("access_token", newAccessToken);
+            originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+            return api(originalRequest);
+          }
+        }
+      } catch (refreshError) {
+        console.error("Refresh token expired or invalid", refreshError);
+        localStorage.removeItem("access_token");
+        localStorage.removeItem("refresh_token");
+        localStorage.removeItem("nexacare_session");
+        if (window.location.pathname !== "/login" && window.location.pathname !== "/register") {
+          window.location.replace("/login");
+        }
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+export const getApiErrorMessage = (error) => {
+  const data = error?.response?.data ?? error;
+  if (typeof data?.detail === "string") return data.detail;
+  if (Array.isArray(data?.detail)) {
+    return data.detail
+      .map((d) => {
+        if (typeof d === "string") return d;
+        if (d?.msg) return d.msg;
+        if (d?.message) return d.message;
+        return String(d);
+      })
+      .join(", ");
+  }
+  if (typeof data?.message === "string") return data.message;
+  if (typeof error?.message === "string") return error.message;
+  return "Something went wrong";
+};
+
+const handleApiRequest = async (requestFn) => {
+  try {
+    const response = await requestFn();
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: getApiErrorMessage(error) };
+  }
+};
+
+const handleDoctorRequest = handleApiRequest;
+const handlePatientRequest = handleApiRequest;
+
+// LIST ROLES
+export const getRolesApi = async () => {
+  try {
+    const response = await api.get("/auth/roles");
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// REGISTER
+export const registerApi = async (payload) => {
+  try {
+    const response = await api.post("/auth/register", payload);
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// LOGIN
+export const loginApi = async (payload) => {
+  try {
+    const response = await api.post("/auth/login", payload);
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// SEND OTP
+export const sendOtpApi = async (payload) => {
+  try {
+    const response = await api.post("/auth/send-otp", payload);
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// VERIFY OTP
+export const verifyOtpApi = async (payload) => {
+  try {
+    const response = await api.post("/auth/verify-otp", payload);
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// ACTIVATE ACCOUNT (required before first login)
+export const activateAccountApi = async (payload) => {
+  try {
+    const response = await api.post("/auth/activate", payload);
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// CURRENT USER PROFILE
+export const getMeApi = async (token) => {
+  try {
+    const response = await api.get("/auth/me", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// FORGOT PASSWORD
+export const forgotPasswordApi = async (payload) => {
+  try {
+    const response = await api.post(
+      "/auth/forgot-password",
+      payload
+    );
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// RESET PASSWORD
+export const resetPasswordApi = async (payload) => {
+  try {
+    const response = await api.post(
+      "/auth/reset-password",
+      payload
+    );
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// CHANGE PASSWORD
+export const changePasswordApi = async (payload, token) => {
+  try {
+    const response = await api.post(
+      "/auth/change-password",
+      payload,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// REFRESH TOKEN
+export const refreshTokenApi = async (payload) => {
+  try {
+    const response = await api.post(
+      "/auth/refresh-token",
+      payload
+    );
+
+    return response.data;
+  } catch (error) {
+    throw error.response?.data ?? { message: error.message };
+  }
+};
+
+// DOCTORS
+export const listDoctorsApi = async (params = {}) =>
+  handleDoctorRequest(() => api.get("/doctors", { params }));
+
+export const searchDoctorsApi = async (params = {}) => {
+  const { _retried, ...clean } = params;
+  try {
+    return await handleDoctorRequest(() =>
+      api.get("/doctors/search", {
+        params: { ...clean, q: clean.q ?? clean.search },
+      })
+    );
+  } catch (error) {
+    if (clean.q && !_retried) {
+      return searchDoctorsApi({
+        ...clean,
+        search: clean.q,
+        q: undefined,
+        _retried: true,
+      });
+    }
+    throw error;
+  }
+};
+
+export const getAvailableDoctorsApi = async (params = {}) =>
+  handleDoctorRequest(() => api.get("/doctors/availability", { params }));
+
+export const getDoctorByIdApi = async (id) =>
+  handleDoctorRequest(() => api.get(`/doctors/${id}`));
+
+export const createDoctorApi = async (payload) =>
+  handleDoctorRequest(() => api.post("/doctors", payload));
+
+export const updateDoctorApi = async (id, payload) =>
+  handleDoctorRequest(() => api.put(`/doctors/${id}`, payload));
+
+export const deleteDoctorApi = async (id) =>
+  handleDoctorRequest(() => api.delete(`/doctors/${id}`));
+
+export const getDoctorAppointmentsApi = async (id) =>
+  handleDoctorRequest(() => api.get(`/doctors/${id}/appointments`));
+
+export const getDoctorScheduleApi = async (id) =>
+  handleDoctorRequest(() => api.get(`/doctors/${id}/schedule`));
+
+export const addDoctorScheduleApi = async (id, payload) =>
+  handleDoctorRequest(() => api.post(`/doctors/${id}/schedule`, payload));
+
+// PATIENTS
+export const listPatientsApi = async (params = {}) =>
+  handlePatientRequest(() => api.get("/patients", { params }));
+
+export const searchPatientsApi = async (params = {}) => {
+  const { _retried, ...clean } = params;
+  try {
+    return await handlePatientRequest(() =>
+      api.get("/patients/search", {
+        params: { ...clean, q: clean.q ?? clean.search },
+      })
+    );
+  } catch (error) {
+    if (clean.q && !_retried) {
+      return searchPatientsApi({
+        ...clean,
+        search: clean.q,
+        q: undefined,
+        _retried: true,
+      });
+    }
+    throw error;
+  }
+};
+
+export const filterPatientsApi = async (params = {}) =>
+  handlePatientRequest(() => api.get("/patients/filter", { params }));
+
+export const getPatientByIdApi = async (id) =>
+  handlePatientRequest(() => api.get(`/patients/${id}`));
+
+export const createPatientApi = async (payload) =>
+  handlePatientRequest(() => api.post("/patients", payload));
+
+export const updatePatientApi = async (id, payload) =>
+  handlePatientRequest(() => api.put(`/patients/${id}`, payload));
+
+export const deletePatientApi = async (id) =>
+  handlePatientRequest(() => api.delete(`/patients/${id}`));
+
+export const getPatientHistoryApi = async (id) =>
+  handlePatientRequest(() => api.get(`/patients/${id}/history`));
+
+export const listPatientDocumentsApi = async (id, params = {}) =>
+  handlePatientRequest(() =>
+    api.get(`/patients/${id}/documents`, {
+      params: { document_type: "general", ...params },
+    })
+  );
+
+export const uploadPatientDocumentApi = async (
+  id,
+  formData,
+  onUploadProgress,
+  fileField = "file"
+) => {
+  try {
+    const response = await api.post(`/patients/${id}/documents`, formData, {
+      params: { document_type: "general" },
+      headers: { "Content-Type": "multipart/form-data" },
+      onUploadProgress,
+    });
+    return response.data;
+  } catch (error) {
+    if (fileField === "file" && error.response?.status === 422) {
+      const retryData = new FormData();
+      formData.forEach((value, key) => {
+        if (key === "file") retryData.append("document", value);
+        else retryData.append(key, value);
+      });
+      return uploadPatientDocumentApi(id, retryData, onUploadProgress, "document");
+    }
+    throw error.response?.data ?? { message: getApiErrorMessage(error) };
+  }
+};
+
+export const listFamilyMembersApi = async (id) =>
+  handlePatientRequest(() => api.get(`/patients/${id}/family-members`));
+
+export const addFamilyMemberApi = async (id, payload) =>
+  handlePatientRequest(() => api.post(`/patients/${id}/family-members`, payload));
+
+export default api;
